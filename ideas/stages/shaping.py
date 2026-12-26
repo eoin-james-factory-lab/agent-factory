@@ -174,6 +174,7 @@ def _claim_waiting(ctx, failed):
                 else:
                     waiting.append((-(ctx.fields(card.name).get(VALUE) or 0), key(card.name)[1], card.name))
             except Exception as e:  # noqa: BLE001 one bad card must not stop the queue
+                e.add_note(card.name)
                 failed.append(e)
     if free <= 0 or limited_until(ctx):
         return
@@ -182,6 +183,7 @@ def _claim_waiting(ctx, failed):
             if free > 0 and take_claim(ctx, item, AT_WORK):  # None: it waits after a Claude limit, or another loop was first
                 free -= 1
         except Exception as e:  # noqa: BLE001
+            e.add_note(item)
             failed.append(e)
 
 

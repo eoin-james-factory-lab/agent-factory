@@ -24,6 +24,7 @@ from delivery import session
 from delivery.runner import poll_session, session_dir, start_session, stop_session
 from delivery.stages import build
 from github import issues
+from github.core import outside
 from lib import wall
 from tests.factory.fakegh.core import MACHINE_BEARER
 from tests.factory.stubs import STAGES, TARGET, World
@@ -238,26 +239,45 @@ def test_the_builder_reads_what_people_said_on_the_ticket():
         assert w.saw()["files"]["comments.md"] == "Use JSON.\n"  # and not the factory's own claim comment
 
 
-def test_a_push_that_github_forbids_needs_access():
-    class Forbids(BaseHTTPRequestHandler):
+def push_answered(code):
+    """What `_push` raises when GitHub answers this HTTP status to git."""
+
+    class Answers(BaseHTTPRequestHandler):
         def do_GET(self):
-            self.send_response(403)
-            self.end_headers()
+            self.send_error(code)
 
         def log_message(self, *a):
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), Forbids)
+    server = HTTPServer(("127.0.0.1", 0), Answers)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with Site() as w:
+            git(w.home, "clone", "-q", "--bare", str(w.bare), "s/origin.git")
+            w.core.cfg["git_url"] = f"http://127.0.0.1:{server.server_port}"
+            build._push(w.ctx(), TARGET, {"branch": "factory/1"}, w.home / "s", git(w.bare, "rev-parse", "trunk"))
+    except Exception as e:  # noqa: BLE001
+        return e
+    finally:
+        server.shutdown()
+    raise AssertionError("pushed")
+
+
+def test_a_push_that_github_forbids_needs_access():
+    e = push_answered(403)
+    assert isinstance(e, build.Refused) and e.reason == REASON.NEEDS_ACCESS and "403" in str(e), e
+
+
+def test_a_push_that_the_network_fails_is_no_fault_of_the_program():
+    e = push_answered(502)
+    assert outside(e) and "the next tick tries again" in str(e), e
     with Site() as w:
         git(w.home, "clone", "-q", "--bare", str(w.bare), "s/origin.git")
-        w.core.cfg["git_url"] = f"http://127.0.0.1:{server.server_port}"
         try:
-            build._push(w.ctx(), TARGET, {"branch": "factory/1"}, w.home / "s", git(w.bare, "rev-parse", "trunk"))
+            build._push(w.ctx(), TARGET, {"branch": "factory/1"}, w.home / "s", "no-such-ref")  # git's own error, not the network's
             raise AssertionError("pushed")
-        except build.Refused as e:
-            assert e.reason == REASON.NEEDS_ACCESS and "403" in str(e), e
-    server.shutdown()
+        except RuntimeError as e:
+            assert not outside(e), e
 
 
 def test_invalid_bundle_blocks_after_one_retry():
@@ -533,6 +553,28 @@ def test_locked_packages_are_installed_before_the_session():
         w.until(item, STATE.CHECKING)
         log = next((w.home / "v1" / "sessions").glob("*/prepare.log")).read_text()
         assert w.saw()["venv"] and "sync --frozen --no-install-workspace" in log, log
+
+
+def test_a_package_server_that_cannot_be_reached_is_no_fault_of_a_rehearsal():
+    """A rehearsal tests this program. A real session keeps its own error, which decides what happens to its ticket."""
+    for script, error, why in (
+        ("/usr/bin/curl -s https://packages.invalid/a.whl\nexit 1\n", session.API_ERROR, "no package server could be reached"),
+        ("echo 'error: the lock is broken'\necho '  |  ^'\nexit 1\n", "bad-result", "error: the lock is broken"),
+    ):
+        with Site() as w:
+            tools = w.home / "tools"
+            tools.mkdir()
+            (tools / "uv").write_text(f"#!/bin/sh\n{script}")
+            (tools / "uv").chmod(0o755)
+            os.environ["PATH"] = f"{tools}:{os.environ['PATH']}"
+            w.commit("uv.lock", 'version = 1\n[[package]]\nname = "a"\nurl = "https://packages.invalid/a.whl"\n')
+            try:
+                session.rehearse(w.ctx(), 60)
+                raise AssertionError("it was set up")
+            except session.Fault as e:
+                logs = [p.read_text() for p in (w.home / "v1" / "sessions").glob("*/prepare.log")]
+                assert e.error == error and "uv sync" in str(e) and why in str(e), (e.error, e, logs)
+                assert "prepare.log" not in str(e)  # it is removed with the rehearsal
 
 
 if __name__ == "__main__":

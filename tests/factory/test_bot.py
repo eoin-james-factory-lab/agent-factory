@@ -25,6 +25,7 @@ from bot import gateway
 from control import contracts, pipeline, service, site
 from control.contracts import BLOCK_REASON, REASON, STATE
 from github import issues
+from github.core import outside
 from lib import notify
 from reports import buttons
 from reports.stages import bot
@@ -763,6 +764,7 @@ def test_an_answer_that_cannot_be_sent_is_posted_later():
         until(lambda: "paused: true" in w.work.text and not w.bot.busy, "the pause")
         r = w.tick(BOT)
         assert [str(e) for _, e in r.failed] == ["discord push failed: HTTP 500"] and w.said() == []
+        assert outside(r.failed[0][1])  # Discord's own fault, and no reason to take an update back
         w.discord.down = False
         w.go(found=BOT)
         w.go(found=BOT)

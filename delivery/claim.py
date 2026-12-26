@@ -27,12 +27,15 @@ def _each(items, fn, failed):
         try:
             fn(name, item)
         except Exception as e:  # noqa: BLE001
+            e.add_note(name)
             failed.append((name, e))
 
 
 def _report(failed):
     if failed:
-        raise RuntimeError("; ".join(f"{name}: {type(e).__name__}: {e}" for name, e in failed)) from failed[0][1]
+        raise RuntimeError("; ".join(f"{name}: {type(e).__name__}: {e}" for name, e in failed)) from ExceptionGroup(
+            "cards", [e for _, e in failed]
+        )
 
 
 # ---- the queue ----

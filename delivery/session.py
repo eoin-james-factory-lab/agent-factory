@@ -50,6 +50,7 @@ from delivery import models
 from delivery.runner import RESULT_SHAPE, SessionResult
 from lib import area, claude_result, items, plugincopy, prepare, program, sandbox, wall
 
+API_ERROR = "api-error"  # GitHub did not give the code; in a rehearsal also: no package server could be reached
 GITHUB = "https://github.com"  # the github config may name another place (`git_url`)
 NO_REPO = "_none"  # GitHub names have no leading underscore
 RESULT_REF = "refs/factory/result"
@@ -60,6 +61,10 @@ CLAUDE_ITEM = "agent-factory-claude-token"  # the keychain item with the long-li
 START_WAIT = 20  # seconds `start` waits for the keeper's handle  # lint: ok
 GIT_SECONDS = 600  # the longest one git command may take  # lint: ok
 NO_ACCESS = re.compile(r"not found|authentication failed|could not read username|error: 40[13]", re.IGNORECASE)  # git: GitHub said no
+NO_NETWORK = re.compile(
+    r"unable to access|could not resolve|failed to connect|timed out|hung up|early eof|rpc failed|connection", re.IGNORECASE
+)
+NO_SERVER = re.compile(r"^proxy: (?:failed CONNECT|refused CONNECT \S+ cannot resolve)", re.MULTILINE)  # lib/egress.py, in prepare.log
 MERGE_RULE = "Bash(git merge *)"  # a builder merges the default branch into its own to settle a conflict; it cannot push
 
 
@@ -96,7 +101,8 @@ class Fault(Exception):
 # ---- what delivery/runner.py calls, in the loop's process ----
 
 
-def start(ctx, role, prompt, workdir, inputs):
+def start(ctx, role, prompt, workdir, inputs, rehearsal=False):
+    """`rehearsal`: set everything up, and stop where Claude would be called."""
     if found := _read(workdir / "handle.json"):
         return found
     if bad := [n for n in inputs["files"] if n != Path(n).name or n.startswith(".")]:
@@ -106,6 +112,7 @@ def start(ctx, role, prompt, workdir, inputs):
     job = {
         "role": role, "host": ctx.host, "started_at": iso(ctx.now()), "prompt": str(prompt), "inputs": inputs,
         "model_args": models.session_args(ctx.cfg, inputs["model_of"] or role), "url": remote(ctx.core, inputs["repo"]), "claude_item": CLAUDE_ITEM,
+        "rehearsal": rehearsal,
     }  # fmt: skip
     _write(workdir / "job.json", job)
     env = {k: os.environ[k] for k in KEEPER_ENV if k in os.environ} | {"AGENT_FACTORY_HOME": str(ctx.home)}
@@ -148,6 +155,33 @@ def stop(ctx, handle):
             time.sleep(0.05)  # lint: ok
     if _read(workdir / "result.json") is None:
         _lost(ctx, workdir, "stopped by the factory")
+
+
+def rehearse(ctx, seconds):
+    """Set a builder's session up, by the way every session goes, and stop where Claude would be called: no call is made and nothing is
+    pushed. It works in ctx.home, so give it one that no loop uses. One enabled repo that works is enough: a repo whose own packages do
+    not install is no fault of this program. Raises the Fault of the first that did not; an API_ERROR at once, for the next repo would
+    wait for the same network. The session has no time limit, but each of its steps that uses the network has its own (GIT_SECONDS):
+    one that takes longer than `seconds` hangs by itself. After that time no other repo is tried, so this ends within twice `seconds`."""
+    faults, begun = [], time.monotonic()
+    for repo in ctx.cfg["enabled_repos"] or [None]:
+        workdir = ctx.home / "v1" / "sessions" / f"rehearsal-{os.urandom(4).hex()}"  # lint: ok
+        inputs = validate("session-inputs", {"files": {"ticket.md": "a rehearsal"}, "repo": repo, "branch": "factory/rehearsal"})
+        handle = start(ctx, "builder", "a rehearsal", workdir, inputs, rehearsal=True)
+        end = time.monotonic() + seconds
+        while (got := poll(ctx, handle)) is None:
+            if time.monotonic() > end:
+                stop(ctx, handle)
+                raise Fault("timeout", f"the set-up of a session was not over after {seconds} seconds")
+            time.sleep(0.2)  # lint: ok
+        if got.ok:
+            return
+        faults.append(Fault(got.error, f"{repo or 'a session without a repo'}: {got.why}"))
+        if got.error == API_ERROR:
+            raise faults[-1]
+        if time.monotonic() - begun > seconds:
+            break
+    raise faults[0]
 
 
 def _workdir(ctx, handle):
@@ -391,7 +425,7 @@ class Keeper:
         if r.returncode == 0:
             return r.stdout
         said = _text(r.stderr).strip()[-300:]
-        raise Fault("needs-login" if NO_ACCESS.search(said) else "api-error", f"GitHub did not give the code of {self.repo}: {said}")
+        raise Fault("needs-login" if NO_ACCESS.search(said) else API_ERROR, f"GitHub did not give the code of {self.repo}: {said}")
 
     def sgit(self, cwd, *args, write=(), read=()):
         """git inside sandbox-exec: the only way git runs in a clone."""
@@ -440,7 +474,16 @@ class Keeper:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         if why:
-            raise Fault("bad-result", f"`{' '.join(PREPARE)}` failed: {why}; log: {self.dir / 'prepare.log'}")
+            log, failed = self.dir / "prepare.log", f"`{' '.join(PREPARE)}` failed: {why}"
+            if not self.job["rehearsal"]:
+                raise Fault("bad-result", f"{failed}; log: {log}")
+            said = (
+                log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+            )  # it goes with the rehearsal, so say what is in it
+            if NO_SERVER.search(said):
+                raise Fault(API_ERROR, f"{failed}: no package server could be reached")
+            useful = [x.strip() for x in said.splitlines() if re.search(r"[a-z]{3}", x) and not x.startswith(("$ ", "(", "proxy: "))]
+            raise Fault("bad-result", ": ".join([failed, *useful[-1:]])[:500])
 
     # the session
 
@@ -501,6 +544,8 @@ class Keeper:
         except wall.NoClaude as e:
             raise Fault(CLAUDE_DOWN, str(e)) from None
         cmd, env = self.command(binary)
+        if self.job["rehearsal"]:
+            return None, {}
         late, said = False, (self.dir / "claude.json", self.dir / "claude.err")
         with open(said[0], "wb") as o, open(said[1], "wb") as e:  # files, not pipes: what it leaves running may hold a pipe open
             p = sandbox.spawn(cmd, None, env=env, cwd=self.clone, stdin=subprocess.DEVNULL, stdout=o, stderr=e)

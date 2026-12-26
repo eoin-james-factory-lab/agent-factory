@@ -70,10 +70,12 @@ def content(root):
 
 
 def copy(root, to):
-    """The program's files, and nothing else, into the new folder `to`."""
+    """The program's files, and nothing else, into the new folder `to`: 0755 for a program, 0644 for any other file, whatever the
+    source's modes are, so that nobody but the owner can write to the copy."""
     for rel in files(root):
         (to / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(root / rel, to / rel)
+        shutil.copyfile(root / rel, to / rel)
+        (to / rel).chmod(0o755 if (root / rel).stat().st_mode & stat.S_IXUSR else 0o644)
 
 
 def identity(root):

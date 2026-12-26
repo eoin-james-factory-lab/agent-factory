@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,11 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 import github
-from control import cli, loop, ontology, service, site
+from control import cli, loop, ontology, service, site, update
 from control.board_fields import spec
-from delivery import session
+from delivery import claim, session
 from github import fields, issues, projects
 from github.core import GHError
+from ideas.stages import _drop
 from lib import plugincopy, program
 from tests.factory.fakegh.core import CFG, make_core
 
@@ -612,7 +614,14 @@ def test_the_service_runs_the_files_of_a_named_commit_and_no_worktree():
             assert service.code_of() == latest and service.code_of(first) == named  # made once
             assert [(p / "bin" / "factory").read_text() for p in (named, latest)] == ["one", "two"]
             assert [p.name for p in (named, latest)] == [f"agent-factory-{sha[:12]}" for sha in (first, second)]
-            assert named.parent == h / "v1" / "service" and len(list(named.parent.iterdir())) == 2
+            old = os.umask(0)
+            try:
+                (repo / "bin" / "factory").write_text("three")
+                git("commit", "-q", "-a", "-m", "three")
+                assert service.code_of().joinpath("bin").stat().st_mode & 0o7777 == 0o755
+            finally:
+                os.umask(old)
+            assert named.parent == h / "v1" / "service" and len(list(named.parent.iterdir())) == 3
             for bad in ("no-such-commit", "--help"):
                 try:
                     service.code_of(bad)
@@ -680,8 +689,31 @@ def test_the_identity_without_git_comes_from_the_files_of_the_program_only():
         assert program.identity(outside) != name
         file.write_text(old)
         assert program.identity(outside) == name
+        file.chmod(0o755)
+        assert program.identity(outside) != name  # a program that cannot be started is not the same program
+        file.chmod(0o644)
+        assert program.identity(outside) == name
         file.rename(file.with_name("loops.py"))
         assert program.identity(outside) != name
+
+
+def test_a_copy_without_git_can_be_written_by_its_owner_only():
+    with factory_home() as h:
+        root = without_git(h / "plugin")
+        for path in root.rglob("*"):
+            if path.is_file():
+                path.chmod(path.stat().st_mode | 0o066)
+        for umask in (0, 0o077):
+            old = os.umask(umask)
+            try:
+                with asked(root):
+                    code = service.code_of()
+            finally:
+                os.umask(old)
+            assert {p.stat().st_mode & 0o7777 for p in (code, *code.rglob("*")) if p.is_dir()} == {0o755}
+            (root / "README.md").write_text(str(umask))  # another program, so another copy
+        modes = {rel: (code / rel).stat().st_mode & 0o7777 for rel in program.files(code)}
+        assert set(modes.values()) == {0o755, 0o644} and modes["bin/factory"] == 0o755 and modes["lib/lock.py"] == 0o644, modes
 
 
 def test_every_file_of_a_checkout_is_a_file_of_the_program():
@@ -784,6 +816,196 @@ def test_status_says_which_program_runs_and_when_it_is_not_the_one_asked():
             finally:
                 loop.running = real
             assert newer in line() and "differs" not in line(), line()
+
+
+def test_status_answers_in_one_line_when_the_launchd_file_starts_no_loop():
+    with factory_home() as h, mac():
+        w = Work(h)
+        service.agents_dir().mkdir()
+        for found in ({"ProgramArguments": "factory"}, {"ProgramArguments": ["python3", "-I"]}, {"ProgramArguments": [1] * 5}, {}, []):
+            service.plist_path().write_bytes(plistlib.dumps(found))
+            (line,) = [x for x in service.status(ORG, w.new_site()) if x.startswith("program ")]
+            assert "cannot be read" in line and "factory service install" in line and "\n" not in line, line
+            assert service.job() is None
+
+
+def test_status_says_how_an_update_stands():
+    with factory_home() as h, mac():
+        w = Work(h)
+        line = lambda: [x for x in service.status(ORG, w.new_site()) if x.startswith("update ")]
+        assert line() == []
+        update.folder().mkdir(parents=True)
+        rec = {"at": "then", "why": "it ended", "previous": {"args": [], "about": "one"}, "new": {"args": ["x"], "about": "two"}}
+        for state, more, said in (
+            (update.ACCEPTED, {}, "two was accepted in the place of one"),
+            (update.ACCEPTED, {"paused": True}, "it had worked on no ticket"),
+            (update.RETURNED, {}, "two was not healthy: it ended. one was put back"),
+            (update.GIVEN_UP, {}, "given up: it ended"),
+            (update.WATCHING, {}, "was cut short"),  # nothing is loaded here: a login came in between
+        ):
+            update._save(rec, state=state, **more)
+            assert len(line()) == 1 and said in line()[0], line()
+
+
+def test_each_pass_leaves_its_facts():
+    with factory_home() as h:
+        w = Work(h)
+        w.make_board(("Fix", "Ready"), ("Fix", "Ready"))
+
+        def facts(found=None, ping=lambda cfg: None):
+            seen = []
+            real, loop._note = loop._note, lambda held, what, facts=None: seen.append(facts)
+            try:
+                quiet(loop.run, ORG, once=True, site_=w.site, found=found or {}, ping=ping)
+            finally:
+                loop._note = real
+            assert seen[0] is None  # "starting"
+            return seen[1]
+
+        def broken(e):
+            def run(item):
+                raise e
+
+            return stage("Ready", run=run)
+
+        good = {"settings": True, "board": True, "paused": False, "calls": 2, "failed": 0, "own": [], "outside": []}
+        assert facts(stage("Ready", run=lambda item: None)) == good
+        got = facts(broken(ValueError("x")))
+        assert (got["calls"], got["failed"], got["outside"]) == (2, 2, []), got
+        assert got["own"] == [f"s.run factory-site.ticket.{n} (Ready): ValueError: x" for n in (1, 2)], got
+        got = facts(broken(GHError(502, "Bad gateway")))
+        assert (got["failed"], got["own"], len(got["outside"])) == (2, [], 2), got
+        both = ValueError("y")
+        both.add_note("a card")
+        got = facts(broken(ExceptionGroup("cards", [GHError(502, "Bad gateway"), both])))  # each of a group counts by itself
+        assert got["own"][0].endswith(": a card: ValueError: y") and len(got["own"]) == len(got["outside"]) == 2, got
+        got = facts(broken(ValueError("x")), ping=lambda cfg: 1 / 0)  # what ends a pass is told too, also after a ticket that failed
+        assert len(got["own"]) == 3 and "ZeroDivisionError" in got["own"][-1], got
+        w.server.fail_next(1, 404, message="gone")
+        got = facts()
+        assert (got["settings"], got["board"], len(got["own"])) == (False, False, 1), got
+        w.text = edited("workers: 1", "workers: many")
+        assert facts()["own"]
+        w.text = edited("paused: false", "paused: true")
+        got = facts()
+        assert (got["paused"], got["board"], got["own"], got["outside"]) == (True, None, [], []), got
+
+
+def test_a_board_that_cannot_be_read_is_told_once():
+    with factory_home() as h:
+        w, seen = Work(h), {}  # there is no board
+        real, loop._note = loop._note, lambda held, what, facts=None: seen.update(facts or {})
+        try:
+            quiet(loop.run, ORG, once=True, site_=w.site, found={}, ping=lambda cfg: None)
+        finally:
+            loop._note = real
+        assert seen["board"] is False and len(seen["own"]) == 1 and "factory board build" in seen["own"][0], seen
+
+
+def test_a_known_failure_excuses_itself_only():
+    def told(*errors):
+        facts = loop.new_facts()
+        for e, card in errors:
+            e.add_note(card)
+            loop._blame(facts, "s.on_tick", e)
+        return facts["own"]
+
+    one, two = told((ValueError("x" * 600), "ticket.1"), (ValueError("x" * 600), "ticket.2"))
+    assert one != two and "ticket.1" in one and len(one) <= 500  # the name is not what is cut off
+    outer = ValueError("wrapped")
+    outer.__cause__ = KeyError("a")
+    assert told((outer, "ticket.7")) == ["s.on_tick: ticket.7: KeyError: 'a'"]
+    fault = lambda known, own: update._own_fault({"known": known, "org": ORG}, {"own": own})
+    assert fault([one], [one]) == "" and fault([one, two], [two, one]) == ""
+    assert fault([one], [one] * 5) == one and fault([one], [one, two]) == two  # five are more than the one that was there
+
+
+def test_a_card_that_fails_in_a_hook_is_named():
+    from delivery.stages import merge
+    from ideas.stages import shaping
+
+    def fails(*args):
+        raise KeyError("claimed_at")
+
+    for stage, status, step in ((merge, "Ready", "split_is_done"), (shaping, "Shaping", "_held")):
+        card = types.SimpleNamespace(name="factory-site.ticket.7", status=status, human_moved=False)
+        ctx = types.SimpleNamespace(board=lambda card=card: [card], cfg={"refinement": "on", "workers": 0})
+        real = getattr(stage, step)
+        setattr(stage, step, fails)
+        try:
+            stage.on_tick(ctx)
+            raise AssertionError(stage)
+        except ExceptionGroup as e:
+            facts = loop.new_facts()
+            loop._blame(facts, "hook", e)
+        finally:
+            setattr(stage, step, real)
+        assert facts["own"] == ["hook: factory-site.ticket.7: KeyError: 'claimed_at'"], facts
+
+
+def test_a_loop_without_a_lock_file_gives_no_sign_of_life():
+    with factory_home() as h, mac():
+        assert loop.beat_at(ORG) is None
+        update.folder().mkdir(parents=True)
+        copy = {"args": ["python", "-I", f"{h}/x/bin/factory", "run", ORG], "about": "x"}
+        rec = {"org": ORG, "at": "then", "state": update.WATCHING, "previous": copy, "new": copy, "known": [], "beat": 5}
+        rec |= {"limits": update.LIMITS, "heard": update.uptime() - update.LIMITS["silence"] - 1, "passed": update.uptime()}
+        assert "no sign of life" in update._judge(rec)["why"]
+
+
+def test_what_is_a_fault_of_github_or_the_network():
+    from http.client import InvalidURL
+    from urllib.error import URLError
+
+    from github.core import outside
+
+    for e in (GHError(0, "network error"), GHError(502, ""), GHError(429, ""), GHError(403, "API rate limit exceeded"), URLError(OSError("x")),
+              ConnectionResetError(), TimeoutError(), GHError(200, "Something went wrong while executing your query")):  # fmt: skip
+        assert outside(e), e
+    for e in (GHError(404, "Not Found"), GHError(401, "Bad credentials"), GHError(422, ""), ValueError(), OSError("x"), KeyError(),
+              URLError("unknown url type: htps"), InvalidURL("x")):  # fmt: skip
+        assert not outside(e), e
+    down, bug = GHError(502, "Bad gateway"), ValueError("bug")
+    assert outside(ExceptionGroup("timers", [down, ExceptionGroup("more", [down])])) and not outside(ExceptionGroup("timers", [down, bug]))
+    for report in (
+        lambda errors: claim._report([("one", e) for e in errors]),
+        dropped,
+    ):  # stages that raise an error of their own for these
+        for errors, kind in (([down, down], True), ([down, bug], False), ([bug, down], False)):
+            try:
+                report(errors)
+                raise AssertionError(errors)
+            except RuntimeError as e:
+                assert outside(e) is kind, (errors, e)
+
+
+def dropped(errors):
+    """The drop folder's walk, with a file for each of these errors."""
+    with factory_home() as h:
+        (h / "drop").mkdir()
+        for n, _ in enumerate(errors):
+            (h / "drop" / f"{n}.json").write_text("{}")
+        left, real = iter(errors), _drop._take
+        _drop._take = lambda *a: (_ for _ in ()).throw(next(left))
+        try:
+            _drop.take(types.SimpleNamespace(home=h), "ideas", None)
+        finally:
+            _drop._take = real
+
+
+def test_only_a_connection_that_fails_counts_as_discord_down():
+    from github.core import outside
+    from lib import notify
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))  # nobody listens there
+        for url, payload, down in ((f"http://127.0.0.1:{taken.getsockname()[1]}/", None, True), ("htps://discord.com/x", None, False),
+                                   ("https://discord.com/a b", None, False)):  # fmt: skip
+            try:
+                notify.discord_call("GET", url, payload)
+                raise AssertionError(url)
+            except OSError as e:
+                assert str(e).startswith("discord push failed: ") and outside(e) is down, (url, e)
 
 
 def test_the_loop_says_which_code_it_runs():

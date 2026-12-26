@@ -209,7 +209,48 @@ The bot makes the site's channels on its server, in one category. The site confi
 - **One service per Mac.** When the service is set up for another org, loaded or not, the installer leaves it. To switch it: `bin/factory service install <org>`. The other site's loop then stops: its tickets wait, and its alarm, if it has one, goes off.
   Sites that have run on one Mac also share its event log, which does not name the org. The week summary, the daily digest and the results page (which may be public) of one site then count the other's work too, two tickets with the same number are counted as one, and a site sends no digest on a day when another one already did.
   `factory status <org>` reports the Mac's one service, also when it runs another org; its `loop` line is about `<org>` alone.
-- **Newer code.** `bin/factory status <org>` says when the service runs another version than the program it is asked of. The service keeps its copy until it is installed again: `bin/factory service install <org>`, or with `--commit <commit>` for a commit that is not checked out (this needs a git checkout).
+- **Newer code.** `bin/factory status <org>` says when the service runs another version than the program it is asked of. The service keeps its copy until it is [updated](#update).
+
+## Update
+
+Start the update from the newer program, a checkout or an updated plugin folder:
+
+```sh
+bin/factory update <org>
+```
+
+It needs a service that runs. The first installation, and a service that was stopped, need `bin/factory service install <org>`.
+
+1. **Test.** It makes the new copy and tests it while the old one works: the copy reads the site's settings, finds its stages and sets up a
+   Claude session for an enabled repo, up to the point where Claude would be called. When this fails, the command says why and nothing has changed.
+2. **Switch.** The service runs the new copy. A Claude session that is running goes on, and the new copy takes its result.
+3. **Watch.** The new copy is accepted after a pass of the loop in which the settings and the board were read and nothing failed, and after a
+   second test of the session set-up. On a paused site such a pass works on no ticket, and the output says so.
+
+The command shows this until it is over, which takes minutes at most when all is well. It exits with 0
+when the new copy is accepted. The watch does not need the command or the terminal: it is a launchd job of its own,
+`com.agent-factory.update`, which is started again when it is killed and removes itself at the end.
+`bin/factory status <org>` says in its line `update` how the last update stands.
+
+| What happens | What the factory does |
+|---|---|
+| The new copy does not start, ends, or gives no sign of life for 25 minutes, longer than any one step of a pass takes, or a pass of it is not over after 100 minutes | The previous copy runs again. `factory status` and `~/.agent-factory/logs/update.log` say why |
+| A pass of the new copy fails, or it cannot set up a session | The same. A failure that the previous copy had too, in its last pass before the switch, does not count |
+| GitHub, Discord, a package server or the network is down | No return: the new copy stays and the watch goes on. After 45 minutes the command ends with "not confirmed" and exit code 1. The new copy is still accepted by itself after its first good pass |
+| The Mac restarts or the user logs out before the new copy is accepted | The next login starts the previous copy, and `factory status` says that the update was cut short. Run the update again |
+| The previous copy cannot be put back | `factory status` says so with the reason, and it is tried again every minute |
+| `factory service install` or `factory service stop` is run during the watch, also from an older version | The update ends, and that command decides what runs |
+
+v0.2.0 does not leave a result of its passes, so an update from it has nothing to compare with: each failure counts, also one that v0.2.0 had
+too, such as a ticket that fails at every pass. The message says so. The way round is `bin/factory service install <org>` from the newer
+program, which has neither the test nor the watch.
+
+The watch has a limit: the new copy's own code tests and judges the new copy, so a fault in just that code can go unseen. Until the
+acceptance, a logout or restart still brings the previous copy back; after it, a fault that shows up later is not noticed here.
+
+Until the new copy is accepted, a login always starts the previous one. The update itself changes nothing in the settings on GitHub, on the board or in the
+event log; the new copy works on tickets as usual while it is watched. To go back by hand later, run `bin/factory update <org>` from an older
+program that has this command: earlier copies are in `~/.agent-factory/v1/service/`. `bin/factory service install <org> --commit <commit>` installs a commit that is not checked out, without the test and the watch.
 
 ## The first ticket
 

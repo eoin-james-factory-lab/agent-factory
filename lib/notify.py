@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from lib import network
+
 BOT_API = "https://discord.com/api/v10"
 TEXT_CHANNEL, CATEGORY = 0, 4  # Discord's channel types
 NO_ACCESS = "code 50001"  # Discord: the bot cannot see that channel
@@ -33,26 +35,26 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def discord_call(method, url, payload, timeout=TIMEOUT, token=None):
     """One HTTP call to Discord's API, signed in as the bot with `token`. A JSON body (None: no body), no redirects.
-    Returns the response body (bytes). Raises OSError("discord push failed: <HTTP code, and Discord's, or error class>") on anything but 2xx;
-    neither the URL nor the token is in the error."""
+    Returns the response body (bytes). Raises OSError("discord push failed: <HTTP code, and Discord's, or error class>") on anything but 2xx,
+    as a ConnectionError when Discord or the network is down; neither the URL nor the token is in the error."""
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "agent-factory"}
     if token:
         headers |= {"Authorization": f"Bot {token}", "User-Agent": "DiscordBot (agent-factory, 1.0)"}
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
-    data = b""
+    data, kind = b"", OSError
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
             why = None if 200 <= r.status < 300 else f"HTTP {r.status}"
             data = r.read(1_000_000) if not why else b""
     except urllib.error.HTTPError as e:
-        why = f"HTTP {e.code}"
+        why, kind = f"HTTP {e.code}", ConnectionError if e.code >= 500 or e.code == 429 else OSError
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             why += f", code {int(json.loads(e.read(1_000_000))['code'])}"  # Discord's own number for the reason
     except Exception as e:  # noqa: BLE001  the text of a URL error could hold the URL: keep only the class
-        why = type(e).__name__
+        why, kind = type(e).__name__, ConnectionError if network.down(e) else OSError
     if why:
-        raise OSError(f"discord push failed: {why}") from None
+        raise kind(f"discord push failed: {why}") from None
     return data
 
 

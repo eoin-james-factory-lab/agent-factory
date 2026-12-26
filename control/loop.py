@@ -21,7 +21,7 @@ import github
 from control import board_fields, ontology, pipeline, site
 from control.contracts import BoardItem, Ctx
 from github import projects
-from github.core import keychain_read, urllib_transport
+from github.core import keychain_read, outside, roots, urllib_transport
 from lib import lock, program
 
 CAFFEINATE = "/usr/bin/caffeinate"  # part of macOS; elsewhere nothing is held
@@ -69,18 +69,50 @@ def ping(cfg, keychain=keychain_read, transport=urllib_transport):
         log(f"dead-man ping failed: {type(e).__name__}")
 
 
-def tick(site_, found, ping=ping, todo=()):
+def new_facts():
+    """What one pass did, for a program to judge (control/update.py does). `tick` fills it in as it goes, so a pass that raised has them too."""
+    return {
+        "settings": False,  # were they read
+        "board": False,  # was it read; None on a paused site, where no pass reads it
+        "paused": None,
+        "calls": 0,  # stage calls made
+        "failed": 0,  # of those and of the hooks
+        OWN: [],  # each failure of the program's own, in words
+        OUTSIDE: [],  # each one of GitHub's or the network's
+    }
+
+
+OWN, OUTSIDE = "own", "outside"
+
+
+def _blame(facts, what, error):
+    """Add this failure to the facts: each exception of a group by itself, after its notes, which name the card it is about."""
+    for e, notes in roots(error):
+        text = ": ".join([what, *dict.fromkeys(notes), type(e).__name__, str(e)])
+        facts[OUTSIDE if outside(e) else OWN].append(text[:500])
+
+
+def tick(site_, found, ping=ping, todo=(), facts=None, beat=lambda: None):
     """One pass. Returns a line saying what it did. Raises when the config or the board cannot be read (then no ping).
-    `todo` is what is left to do once per run: a list holding pipeline.start, taken out as it is called."""
+    `todo` is what is left to do once per run: a list holding pipeline.start, taken out as it is called. `facts`: new_facts(), to fill in.
+    `beat` is called before each stage and hook."""
+    facts = new_facts() if facts is None else facts
     cfg = site_.read()
+    facts |= {"settings": True, "paused": cfg["paused"], "board": None if cfg["paused"] else False}
     core = site_.core(cfg)
     github.connect(core, site_.org, board_fields.spec()["title"])  # what set_status writes through
-    ctx = Ctx(org=site_.org, cfg=cfg, core=core, read_board=lambda: board(site_, cfg))
+    ctx = Ctx(org=site_.org, cfg=cfg, core=core, read_board=lambda: board(site_, cfg), beat=beat)
     failed = todo.pop()(ctx, found).failed if todo else []
     report = pipeline.tick(ctx, found)
     failed += report.failed
     for what, e in failed:
         log(f"{what}: {type(e).__name__}: {e}")
+    facts |= {"calls": len(report.called), "failed": len(failed)}
+    if not cfg["paused"]:
+        facts["board"] = pipeline.BOARD not in [what for what, _ in failed]
+    for what, e in failed:
+        if what != pipeline.BOARD:  # that one ends the pass, and `run` adds what ends it
+            _blame(facts, what, e)
     for what, e in failed:
         if what == pipeline.BOARD:
             raise e
@@ -90,11 +122,12 @@ def tick(site_, found, ping=ping, todo=()):
     return f"{len(ctx.board())} items on the board, {len(report.called)} stage calls, {len(failed)} failed"
 
 
-def _note(held, what):
-    """Say in the lock file what the loop did last and which code it runs. For `factory status` only; nothing decides on it."""
+def _note(held, what, facts=None):
+    """Say in the lock file what the loop did last and which code it runs: in words for `factory status`, and the facts of its last pass
+    for `factory update`. The loop itself decides nothing on it."""
     held.seek(0)
     held.truncate()
-    held.write(json.dumps({"at": now(), "did": what, "code": str(program.ROOT)}))
+    held.write(json.dumps({"at": now(), "did": what, "code": str(program.ROOT)} | ({"pass": facts} if facts else {})))
     held.flush()
 
 
@@ -114,6 +147,15 @@ def running(org):
             return json.loads(f.read())
         except ValueError:
             return {}
+
+
+def beat_at(org):
+    """When the loop last gave a sign of life: each note, and each stage or hook that a pass calls, sets the time of the lock file.
+    None: there is no such file."""
+    try:
+        return (site.home() / "locks" / f"{lock_name(org)}.lock").stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
 
 
 class KeepAwake:
@@ -151,13 +193,14 @@ def run(org, once=False, site_=None, found=None, ping=ping, sleep=time.sleep, aw
         log(f"started for {org}; stages: {', '.join(found) or 'none yet'}")
         wait, todo, awake = None, [pipeline.start], awake or KeepAwake()
         while True:
-            rc = 0
+            rc, facts = 0, new_facts()
             try:
-                did = tick(site_, found, ping, todo)
+                did = tick(site_, found, ping, todo, facts, lambda: os.utime(held.fileno()))
             except Exception as e:  # noqa: BLE001 (GitHub down or a bad config: say so, try again next tick)
                 did, rc = f"tick failed: {type(e).__name__}: {e}", 1
+                _blame(facts, "the pass", e)
             log(did)
-            _note(held, did)
+            _note(held, did, facts)
             if once:
                 return rc
             try:

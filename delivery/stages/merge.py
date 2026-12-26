@@ -107,6 +107,7 @@ def on_tick(ctx):
                 issues.close(ctx.core, *ctx.issue(card.name), "completed")
                 ctx.move(card.name, STATE.DONE, "all its children are done")
         except Exception as e:  # noqa: BLE001 one bad card must not stop the others
+            e.add_note(card.name)
             failed.append(e)
     if failed:
         raise ExceptionGroup("split parents", failed)

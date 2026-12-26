@@ -13,6 +13,7 @@ tick (delivery/runner.py). A call that raises is reported and the rest of the ti
 
 import importlib.util
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,9 +39,11 @@ class Report:
 
     called: list = field(default_factory=list)  # (stage name, item), in order
     failed: list = field(default_factory=list)  # (what was called, the exception)
+    beat: Callable = lambda: None
 
     def attempt(self, what, fn, *args):
         """True when it worked. One bad item or hook must not stop the others."""
+        self.beat()
         try:
             fn(*args)
             return True
@@ -131,7 +134,7 @@ def _deliver(ctx, name, fn, report):
 
 def start(ctx, stages):
     """Before the first tick: every on_start hook. A module new to the event log starts at its end."""
-    report = Report()
+    report = Report(beat=ctx.beat)
     for name, fn in hooks(stages, "on_start"):
         report.attempt(f"{name}.on_start", fn, ctx)
     for name, fn in hooks(stages, "on_event"):
@@ -144,7 +147,7 @@ def tick(ctx, stages):
     """One pass: endings a kill cut short, the on_tick hooks, a fresh look at the board, one `run` per item, then the events. While the config says
     `paused`, only hooks of modules with `when_paused`: running sessions keep their lease, nothing new starts.
     A board that cannot be read is in `failed` under the name BOARD."""
-    report, paused = Report(), ctx.cfg["paused"]
+    report, paused = Report(beat=ctx.beat), ctx.cfg["paused"]
     readable = not paused and report.attempt(BOARD, ctx.board)
     if readable:
         for card in list(ctx.board()):

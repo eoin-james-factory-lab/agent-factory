@@ -43,7 +43,7 @@ from control.contracts import (
     update_claim,
 )
 from delivery.runner import poll_session, session_dir, session_of, start_session
-from delivery.session import NO_ACCESS, RESULT_REF, git, out, remote
+from delivery.session import NO_ACCESS, NO_NETWORK, RESULT_REF, git, out, remote
 from delivery.stages import _research
 from github import issues, pulls
 from github.core import GHError
@@ -338,4 +338,5 @@ def _push(ctx, repo, claim, workdir, tip):
         raise Refused(why + needs if access else why, REASON.NEEDS_ACCESS if access else REASON.KEEPS_FAILING)
     if NO_ACCESS.search(said):
         raise Refused(f"GitHub did not take the work: {said.strip()[-300:]}{needs}", REASON.NEEDS_ACCESS)
-    raise RuntimeError(f"the push failed, the next tick tries again: {said.strip()[-300:]}")
+    kind = ConnectionError if NO_NETWORK.search(said) else RuntimeError
+    raise kind(f"the push failed, the next tick tries again: {said.strip()[-300:]}")

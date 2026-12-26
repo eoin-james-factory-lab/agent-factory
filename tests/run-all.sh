@@ -125,7 +125,7 @@ export RUN ROOT PYBIN
 # Shards (CI): seconds a test took on a GitHub macOS runner (macos-15-intel, the slower of CI runs 50942942679 and 50948360816, 2026-12-22, -j 3); any test not listed counts SHARD_DEFAULT. Longest first,
 # each into the lightest share, so a new test lands in a share by itself and none can be forgotten.
 SHARD_DEFAULT=10
-SHARD_WEIGHTS="test_lib_prepare_uv.sh=95 test_lib_sandbox.sh=40 test_login.sh=17 test_ci_scope.sh=12 test_status.sh=11 test_contracts.sh=8 test_board_views.sh=5 test_gh_core.sh=5 test_readiness.sh=5 test_source_scans.sh=4 test_board_fields.sh=3 test_models.sh=3 test_gh_projects.sh=2 test_ontology.sh=2 test_skeleton.sh=2 test_config.sh=1"
+SHARD_WEIGHTS="test_update.sh=275 test_lib_prepare_uv.sh=95 test_lib_sandbox.sh=40 test_login.sh=17 test_ci_scope.sh=12 test_status.sh=11 test_contracts.sh=8 test_board_views.sh=5 test_gh_core.sh=5 test_readiness.sh=5 test_source_scans.sh=4 test_board_fields.sh=3 test_models.sh=3 test_gh_projects.sh=2 test_ontology.sh=2 test_skeleton.sh=2 test_config.sh=1"
 shard_plan() {  # <N> <tests...>: prints "<share> <test>" lines
   "$PYBIN" -I -c '
 import os, sys

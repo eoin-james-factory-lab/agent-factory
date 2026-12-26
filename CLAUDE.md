@@ -12,7 +12,7 @@ Never a bare "account". Say the full name: GitHub account, AWS account, Discord 
 - Test: CI runs the whole suite. Locally, run the touched tests: `tests/run-all.sh --noclaude <pattern>` (outside Claude's sandbox). What runs where: `docs/ci.md`.
 - uv: 0.10.7 on the Mac and in CI (`.github/workflows/tests.yml` pins it; change both together). CI runs 5 shards (`tests/run-all.sh --shard I/5`).
 - Lint: `uvx ruff@0.17.8 check .` and `format --check`, plus the Python scripts in `bin/`; `python3 tools/lint_hardcoded.py`: values belong in the site config, not in the code.
-- The loop service runs from an installed copy, never from a checkout: a change here reaches it only through `factory service install`.
+- The loop service runs from an installed copy, never from a checkout: a change here reaches it only through `factory update` (or, the first time, `factory service install`).
 
 ## Rules
 - The repo is public: no secret, personal name, home path or account data goes into a file, commit or PR. A branch is pushed only after the maintainers' scan reports 0 findings (instructions, where present: `.claude/worktrees/workshop/CLAUDE.md` under the main checkout, not under a session's worktree).

@@ -32,6 +32,7 @@ If it prints another org, do steps 1, 2 and 4 only, and follow the part of secti
 | What | Take it out | If it is left |
 |---|---|---|
 | `com.agent-factory.loop`, the launchd job | `bin/factory service stop` | It keeps the loop running, also after a login or a crash |
+| `com.agent-factory.update`, the launchd job that watches an update | It removes itself when the update is over, and `bin/factory service stop` ends an update that is not | It ends at the next logout |
 | `com.agent-factory.loop.plist` in `~/Library/LaunchAgents` | Move it elsewhere after the job is stopped | Nothing runs: `service stop` marks the job disabled. launchd keeps that mark, which `factory service install` clears |
 | `healthchecks.io check` | Remove it on https://healthchecks.io | It alerts that the factory is down |
 | `Discord integration` of the check | In the healthchecks.io project, Integrations: remove the Discord entry, unless other checks of the project use it | Other checks of that project keep posting to the channel |
@@ -132,7 +133,7 @@ On a Mac that keeps another site, move only `v1/config/<org>.yaml`, `v1/discord/
 `v1/areas/<org>__*` and the session folders that `grep -l '<org>/' <home>/v1/sessions/*/job.json` lists, each with the file
 `<folder>.shown.json` beside it, if there is one. If another org's name ends in this one's, check that each folder listed is this site's.
 A session whose text names no repo of the org is not listed, which can happen to the scoring of an Idea: its folder stays, with the text
-it read. `events`, `logs`, `drop` and `v1/service` are shared by the sites and stay. A file in `drop` names its org.
+it read. `events`, `logs`, `drop`, `v1/service` and `v1/update` are shared by the sites and stay. A file in `drop` names its org.
 
 | What | Take it out | If it is left |
 |---|---|---|
@@ -142,6 +143,7 @@ it read. `events`, `logs`, `drop` and `v1/service` are shared by the sites and s
 | `uv`, if installed for the factory | Only when nothing else uses it: `brew uninstall uv` | The program and its cache stay on the Mac |
 | `v1/config`, a copy of each site's config | Move `<org>.yaml` | `factory` commands with no org named still take it into account |
 | `v1/service`, the copies of the code that the loop ran | Move the folder | Disk space |
+| `v1/update`, the record and the launchd files of the last update | Move the folder | Nothing |
 | `v1/areas`, one folder per repo with Claude's settings, clones and a package cache | For an area that `factory-login` signed in, first `CLAUDE_CONFIG_DIR=<area>/.factory/config claude auth logout`. Then move the folders | Copies of the repos, and any such sign-in, stay on the Mac |
 | `v1/sessions`, one folder per Claude session with ticket text, output and a copy of the repo | Move the folder | Copies of private code stay on the Mac |
 | `v1/discord`, what the bot remembers per org | Move `<org>.json` | Nothing |

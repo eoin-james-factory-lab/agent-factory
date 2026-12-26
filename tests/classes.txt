@@ -47,3 +47,4 @@ linux test_telemetry.sh
 linux test_ticket.sh
 linux test_triage.sh
 linux test_uninstall.sh
+mac   test_update.sh

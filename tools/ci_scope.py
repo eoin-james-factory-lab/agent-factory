@@ -38,6 +38,7 @@ MAC_FILES = {
     "agents/roles/builder.md",
     "control/contracts.py",
     "control/service.py",  # installs the launchd job
+    "control/update.py",  # and replaces it
     "delivery/models.py",
     "delivery/runner.py",
     "delivery/session.py",
@@ -47,6 +48,7 @@ MAC_FILES = {
     "tests/sweep-test-areas.sh",
     "tests/factory/stub_session.py",
     "tests/factory/test_build.py",
+    "tests/factory/test_update.py",
     "tests/verify.sh",
 }
 # Everything else that has a known place is tested on Linux before a merge, and on a Mac by the nightly run.

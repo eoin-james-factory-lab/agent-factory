@@ -10,6 +10,7 @@ Small modules used by more than one part of the program: by the six folders of t
 | `egress.py` | The one way to the network while a repository's packages are installed |
 | `items.py` | Safe removal of a folder that a session wrote in |
 | `lock.py` | A file lock, so that one process at a time works on a thing |
+| `network.py` | Tells a failed connection from a fault of the program |
 | `notify.py` | Discord messages |
 | `plugincopy.py` | The check of the pinned plugin copy, with the agents' instructions, that a session loads |
 | `prepare.py` | Installs a repository's packages before a session |

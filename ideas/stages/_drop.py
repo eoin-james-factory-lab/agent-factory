@@ -21,9 +21,11 @@ def take(ctx, kind, use, last_first=False):
         try:
             _take(ctx, folder, path, kind, use)
         except Exception as e:  # noqa: BLE001 one file must not stop the others
-            failed.append(f"{path.name}: {type(e).__name__}: {e}")
+            e.add_note(path.name)
+            failed.append(e)
     if failed:
-        raise RuntimeError("not filed yet, next tick tries again: " + "; ".join(failed))
+        said = "; ".join(f"{e.__notes__[-1]}: {type(e).__name__}: {e}" for e in failed)
+        raise RuntimeError(f"not filed yet, next tick tries again: {said}") from ExceptionGroup("files", failed)
 
 
 def _take(ctx, folder, path, kind, use):
