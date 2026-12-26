@@ -103,13 +103,13 @@ STEPS = {
     ),
     "dead-man-without": ". To go without: `dead_man_keychain_item: null` in {config}",
     "discord": (
-        "Set up the Discord bot and do the clicks this prints: `FACTORY_BOT_HOME={home} bin/factory-bot setup --replace --guild <server ID> "
+        "Set up the Discord bot and do the clicks this prints: `FACTORY_BOT_HOME={home} {program}/bin/factory-bot setup --replace --guild <server ID> "
         "--owner <your user ID>`. If the bot already has a home elsewhere, link it instead, with no folder in that place: "
         "`mkdir -p {parent} && ln -s <bot home> {home}`"
     ),
     "discord-mode": "The Discord bot's settings may be read by other users, so the loop refuses them: `chmod 600 {file}`",
     "service": (
-        "This Mac's loop service is set up for {other}, and there is one service per Mac. To give it to {org}: `bin/factory service install {org}`"
+        "This Mac's loop service is set up for {other}, and there is one service per Mac. To give it to {org}: `factory service install {org}`"
     ),
 }
 OPTIONAL = ("dead-man", "discord")  # steps a site may leave: the loop runs without them
@@ -239,7 +239,7 @@ class Install:
         if self.steps:
             return 1
         if self.cfg["paused"]:
-            print(f"{self.org} is set up and paused. To start the work: bin/factory start {self.org}")
+            print(f"{self.org} is set up and paused. To start the work: factory start {self.org}")
         return 0
 
     def list_steps(self):
@@ -450,6 +450,6 @@ class Install:
         file = home / "bot.json"
         found = read_json(file) or {}
         if not all(found.get(k) for k in ("token", "guild", "owner")):
-            self.step("discord", home=shlex.quote(str(home)), parent=shlex.quote(str(home.parent)))
+            self.step("discord", home=shlex.quote(str(home)), parent=shlex.quote(str(home.parent)), program=shlex.quote(str(service.ROOT)))
         elif file.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
             self.step("discord-mode", file=shlex.quote(str(file)))

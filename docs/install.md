@@ -1,18 +1,13 @@
 # Install a site
 
 A site is one GitHub org: a private `factory-site` repo that holds every idea and ticket, one project board, and a loop service on a Mac.
-`factory install` sets all of it up and lists what only a person can do. It is safe to repeat: it looks first and changes only what is missing.
+`factory install` sets all of it up and lists what only a person can do. It is safe to repeat: it looks first and changes only what is missing. When GitHub fails on its side, it waits and goes on by itself.
 
-```sh
-bin/factory install <org> --app-id <App ID> --installation-id <installation ID> --repo <org>/<repo>
-```
-
-Run it, do the steps it lists and run it again with the same options, until only the optional steps (the alarm, the Discord bot) are left. When GitHub fails on its side, the install waits and goes on by itself.
-Then start the work: `bin/factory start <org>`, and file [a first ticket](#the-first-ticket).
+This page is the reference. The commands in their order, from the installer to a first ticket, are in [Set up the factory](try-it.md).
 
 ## Before the first run
 
-- macOS with Python 3.11.4 or newer as `python3` (the one macOS ships is older, and `bin/factory` then stops with `ImportError`), `git`,
+- macOS with Python 3.11.4 or newer as `python3` (the one macOS ships is older, and `factory` then stops with `ImportError`), `git`,
   `gh`, `uv` and [Claude Code](https://claude.com/claude-code). The service looks for them in `~/.local/bin`, `/opt/homebrew/bin`,
   `/usr/local/bin` and `/usr/bin`. `python3` and `git` must come from the system or Homebrew, not from a folder under the home folder.
   Of these tools the installer reports a missing `gh`, a missing Claude Code, a `python3` or `git` under the home folder and, when an
@@ -21,7 +16,7 @@ Then start the work: `bin/factory start <org>`, and file [a first ticket](#the-f
 - A Claude token of the factory's own in the keychain ([how to make it](#the-claude-token)). The installer lists it while it is missing.
 - A repo in the org for the factory to work in: [what it needs](#a-repo-the-factory-can-work-in).
 - The `gh` command signed in as an owner of the org, and a login that may do this: `gh auth refresh -s admin:org,project,workflow`.
-- The program: a git checkout of this repo, or a folder with its files and no git, such as an installed Claude Code plugin. The service runs from its own copy, in `$AGENT_FACTORY_HOME/v1/service/`, of the commit checked out there or, without git, of the files. The folder may change or go afterwards.
+- The plugin and its `factory` command: [Install](../README.md#install). The service runs from its own copy of the program, in `~/.agent-factory/v1/service/`, so the plugin's folder may change or go afterwards.
 - A Mac that stays on power with its lid open: the service holds off idle sleep, not the sleep of a closed lid.
 - A `factory-site` repo that exists already must be private and have at least one commit. A config that is there already is used on a Mac without a
   site for the org only when the `gh` login is an owner of the org and its `github.api_url` is the template's.
@@ -182,8 +177,9 @@ To get this alarm in the Discord channel `needs-you`, which exists once the loop
 ### Discord bot
 
 Alerts, the daily digest and the buttons. Without it, alerts are only lines in the loop's log. `<home>` is `bot` in the factory's home, `~/.agent-factory/bot` by default.
+`<program>` is the folder of the installed plugin, `~/.claude/plugins/cache/agent-factory-dev/agent-factory/<version>`; `factory --version` prints the version. The installer prints this command with both filled in.
 
-- New bot; do the clicks it prints: `FACTORY_BOT_HOME=<home> bin/factory-bot setup --replace --guild <server ID> --owner <your user ID>`
+- New bot; do the clicks it prints: `FACTORY_BOT_HOME=<home> <program>/bin/factory-bot setup --replace --guild <server ID> --owner <your user ID>`
 - A bot that has its home elsewhere, with no folder at `<home>` yet; `<parent>` is the folder above it: `mkdir -p <parent> && ln -s <bot home> <home>`
 - The loop refuses settings that other users can read: `chmod 600 <file>`, where `<file>` is `bot.json` in `<home>`.
 
@@ -206,20 +202,26 @@ The bot makes the site's channels on its server, in one category. The site confi
 
 - **GitHub's own project workflows** and a few view settings cannot be changed through the API. The installer prints the address and the setting of each.
 - **Repos.** Name at least one under `enabled_repos` in the config.
-- **One service per Mac.** When the service is set up for another org, loaded or not, the installer leaves it. To switch it: `bin/factory service install <org>`. The other site's loop then stops: its tickets wait, and its alarm, if it has one, goes off.
+- **One service per Mac.** When the service is set up for another org, loaded or not, the installer leaves it. To switch it: `factory service install <org>`. The other site's loop then stops: its tickets wait, and its alarm, if it has one, goes off.
   Sites that have run on one Mac also share its event log, which does not name the org. The week summary, the daily digest and the results page (which may be public) of one site then count the other's work too, two tickets with the same number are counted as one, and a site sends no digest on a day when another one already did.
   `factory status <org>` reports the Mac's one service, also when it runs another org; its `loop` line is about `<org>` alone.
-- **Newer code.** `bin/factory status <org>` says when the service runs another version than the program it is asked of. The service keeps its copy until it is [updated](#update).
+- **Newer code.** `factory status <org>` says when the service runs another version than the program it is asked of. The service keeps its copy until it is [updated](#update).
 
 ## Update
 
-Start the update from the newer program, a checkout or an updated plugin folder:
+In a terminal, get the newest version of the plugin, then make the service run it:
 
 ```sh
-bin/factory update <org>
+claude plugin update agent-factory@agent-factory-dev
+factory update <org>
 ```
 
-It needs a service that runs. The first installation, and a service that was stopped, need `bin/factory service install <org>`.
+The first command changes nothing for the running service. When it says that the plugin is at the latest version already, there is nothing newer.
+Claude Code sessions that are open use the new version of the two skills after a restart. A factory that was set up from a clone, without the plugin, is
+updated in the same way once the [plugin is installed](../README.md#install).
+
+The second command replaces the program that the service runs, and puts the previous one back when the new one is not healthy.
+It needs a service that runs. The first installation, and a service that was stopped, need `factory service install <org>`.
 
 1. **Test.** It makes the new copy and tests it while the old one works: the copy reads the site's settings, finds its stages and sets up a
    Claude session for an enabled repo, up to the point where Claude would be called. When this fails, the command says why and nothing has changed.
@@ -230,7 +232,7 @@ It needs a service that runs. The first installation, and a service that was sto
 The command shows this until it is over, which takes minutes at most when all is well. It exits with 0
 when the new copy is accepted. The watch does not need the command or the terminal: it is a launchd job of its own,
 `com.agent-factory.update`, which is started again when it is killed and removes itself at the end.
-`bin/factory status <org>` says in its line `update` how the last update stands.
+`factory status <org>` says in its line `update` how the last update stands.
 
 | What happens | What the factory does |
 |---|---|
@@ -241,29 +243,35 @@ when the new copy is accepted. The watch does not need the command or the termin
 | The previous copy cannot be put back | `factory status` says so with the reason, and it is tried again every minute |
 | `factory service install` or `factory service stop` is run during the watch, also from an older version | The update ends, and that command decides what runs |
 
-v0.2.0 does not leave a result of its passes, so an update from it has nothing to compare with: each failure counts, also one that v0.2.0 had
-too, such as a ticket that fails at every pass. The message says so. The way round is `bin/factory service install <org>` from the newer
-program, which has neither the test nor the watch.
+After a return, the `factory` command is the new version and the service runs the previous one, as `factory status <org>` says. Run `factory update <org>` again
+when the reason it gave is gone, or after the next version of the plugin.
+
+A version without the command `factory update` leaves no result of its passes, so an update from it has nothing to compare with: each failure counts, also one
+that the old version had too, such as a ticket that fails at every pass. The message says so. The way round is `factory service install <org>`, which has neither the test nor the watch.
 
 The watch has a limit: the new copy's own code tests and judges the new copy, so a fault in just that code can go unseen. Until the
 acceptance, a logout or restart still brings the previous copy back; after it, a fault that shows up later is not noticed here.
 
 Until the new copy is accepted, a login always starts the previous one. The update itself changes nothing in the settings on GitHub, on the board or in the
-event log; the new copy works on tickets as usual while it is watched. To go back by hand later, run `bin/factory update <org>` from an older
-program that has this command: earlier copies are in `~/.agent-factory/v1/service/`. `bin/factory service install <org> --commit <commit>` installs a commit that is not checked out, without the test and the watch.
+event log; the new copy works on tickets as usual while it is watched. To go back by hand later, run the update from an earlier copy: `~/.agent-factory/v1/service/<copy>/bin/factory update <org>`, where `<copy>` is
+one of the folders there whose version has this command.
 
 ## The first ticket
 
 After `factory start`, file an Idea. The factory scores it, turns it into a ticket with checks, and builds it:
 
 ```sh
-bin/factory idea file <org> --title "<what changes>" --what "<the behaviour wanted>" --why "<who needs it>" \
+factory idea file <org> --title "<what changes>" --what "<the behaviour wanted>" --why "<who needs it>" \
   --target-repo <org>/<repo> --impact 3 --confidence high --size S
 ```
 
 With these scores the Idea goes straight on to be shaped. With lower ones it waits in Backlog, is parked, or is added to the repo's
-`Chores` ticket. A ticket that is already written in full can go to Ready instead, with `bin/factory ticket file`, which refuses a text
-that lacks what its type needs. `bin/factory status <org>` shows where the work is. A move can take up to `poll_seconds`, 5 minutes in a
+`Chores` ticket. A ticket that is already written in full can [go to Ready instead](try-it.md#set-it-up). `factory status <org>` shows where the work is. A move can take up to `poll_seconds`, 5 minutes in a
 new config.
+
+## Working on the factory itself
+
+Only a change to the factory's own code needs a clone. There the commands are `bin/factory`, `bin/factory-bot` and `bin/factory-login`. `bin/factory update <org>` and
+`bin/factory service install <org>` take the commit that is checked out; `bin/factory service install <org> --commit <commit>` takes another one, without the test and the watch.
 
 Tests: `tests/run-all.sh --noclaude test_install`.

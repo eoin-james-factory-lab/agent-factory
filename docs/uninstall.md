@@ -4,7 +4,7 @@ This page takes the factory out of a GitHub org and off a Mac. There is no unins
 It lists what [`factory install`](install.md), the owner's steps of that page and the running loop make or change.
 
 - `<org>` is the GitHub org. `<home>` is the factory's home on the Mac: `~/.agent-factory`, or `$AGENT_FACTORY_HOME`.
-- Run the commands from a checkout of this repo, with the `gh` login of an owner of the org.
+- The commands need the [`factory` command](../README.md#install) and the `gh` login of an owner of the org.
 - Work from the top. Section 1 alone stops all work and leaves GitHub and Discord as they are.
 - Deleting on GitHub or in Discord is permanent.
 - The install reuses a repo, project, issue type, issue field or channel that already has one of its names. Delete only what the factory
@@ -23,16 +23,16 @@ plutil -extract ProgramArguments.4 raw ~/Library/LaunchAgents/com.agent-factory.
 
 If it prints another org, do steps 1, 2 and 4 only, and follow the part of section 7 for a Mac that keeps another site.
 
-1. `bin/factory pause <org>`. No new work starts.
+1. `factory pause <org>`. No new work starts.
 2. Wait until `pgrep -fl delivery/session.py` prints nothing. A running Claude session finishes first.
-3. `bin/factory service stop`, then move the plist out of `~/Library/LaunchAgents`.
+3. `factory service stop`, then move the plist out of `~/Library/LaunchAgents`.
 4. Straight after, remove the check on https://healthchecks.io, or pause it. It raises an alarm once pings stop. Pausing it while the
    loop still runs does not last: the next ping resumes it, and a paused factory still pings.
 
 | What | Take it out | If it is left |
 |---|---|---|
-| `com.agent-factory.loop`, the launchd job | `bin/factory service stop` | It keeps the loop running, also after a login or a crash |
-| `com.agent-factory.update`, the launchd job that watches an update | It removes itself when the update is over, and `bin/factory service stop` ends an update that is not | It ends at the next logout |
+| `com.agent-factory.loop`, the launchd job | `factory service stop` | It keeps the loop running, also after a login or a crash |
+| `com.agent-factory.update`, the launchd job that watches an update | It removes itself when the update is over, and `factory service stop` ends an update that is not | It ends at the next logout |
 | `com.agent-factory.loop.plist` in `~/Library/LaunchAgents` | Move it elsewhere after the job is stopped | Nothing runs: `service stop` marks the job disabled. launchd keeps that mark, which `factory service install` clears |
 | `healthchecks.io check` | Remove it on https://healthchecks.io | It alerts that the factory is down |
 | `Discord integration` of the check | In the healthchecks.io project, Integrations: remove the Discord entry, unless other checks of the project use it | Other checks of that project keep posting to the channel |
@@ -154,6 +154,6 @@ it read. `events`, `logs`, `drop`, `v1/service` and `v1/update` are shared by th
 | `bot`, the folder with `bot.json` | Move it. A link: remove the link. Move the folder it leads to only if nothing else uses that bot | The bot's token stays on the Mac |
 | `factory-prepare-*` folders in the per-user temp folder | Removed after each use. macOS clears one that a crash left | Disk space |
 | `af-*` folders in `/private/tmp`, the temp folder of a checker session | Removed after each session. macOS clears one that a crash left | Disk space |
+| `agent-factory`, the Claude Code plugin, when no other site uses it | After section 1: `claude plugin uninstall agent-factory@agent-factory-dev`, then `claude plugin marketplace remove agent-factory-dev`. Then move the folder `~/.claude/plugins/cache/agent-factory-dev`, which Claude Code may leave | Its two skills stay in Claude Code. Nothing runs by itself |
+| `factory`, the line in `~/.zshrc` | Delete the line that begins with `factory()` | The command stays in new terminals and fails once the plugin's folder is gone |
 | `admin:org`, `project`, `workflow`, scopes of the `gh` login | Last of all: `gh auth refresh --remove-scopes admin:org,project,workflow`, naming only those added for the factory | The login keeps these rights |
-
-The checkout of this repo is an ordinary folder and can be moved at any time after section 1.

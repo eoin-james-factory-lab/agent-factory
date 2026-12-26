@@ -609,7 +609,7 @@ def test_an_old_copy_without_results_leaves_nothing_to_compare_with():
     with Mac(old=[("control/loop.py", "_note(held, did, facts)", "_note(held, did)")]) as m:
         fails_on_the_ticket(m)
         r = m.factory(m.program("new"), "update", ORG)
-        assert r.returncode == 1 and "bin/factory service install" in r.stdout, r.stdout + r.stderr
+        assert r.returncode == 1 and "factory service install" in r.stdout, r.stdout + r.stderr
         m.went_back("its pass failed")
 
 

@@ -498,7 +498,7 @@ def test_the_commands_read_and_send_no_secret_for_an_org_without_a_site():
         (home / "v1" / "planted.yaml").write_text((ROOT / "templates" / "site-config.yaml").read_text())
         for org in ("someone-else", "../planted"):  # the second is no org name, though `config/../planted.yaml` is a file
             for code, err in commands(org):
-                assert code == 1 and f"no site for {org}" in err and f"bin/factory install {org}" in err, err
+                assert code == 1 and f"no site for {org}" in err and f"factory install {org}" in err, err
         assert reads == [] and not (home / "v1" / "config").exists()
 
 

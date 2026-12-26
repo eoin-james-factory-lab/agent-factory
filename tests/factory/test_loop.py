@@ -583,7 +583,7 @@ def test_no_command_signs_in_for_an_org_without_a_site():
                     act()
                     raise AssertionError(act)
                 except site.SiteError as e:
-                    assert f"bin/factory install {ORG}" in str(e), e
+                    assert f"factory install {ORG}" in str(e), e
             assert "cannot be read: this Mac has no site" in "\n".join(service.status(ORG, site_))
         finally:
             service.launchctl, site.Site.__init__.__defaults__ = orig

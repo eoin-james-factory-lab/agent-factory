@@ -65,7 +65,7 @@ class Site:
     def last_good(self):
         """The config from the local copy, made again from a `gh` read when it is not valid or without a usable sign-in."""
         if not _ORG.fullmatch(self.org) or not self.copy.is_file():
-            raise SiteError(f"this Mac has no site for {self.org}. To set one up, as an owner of the org: bin/factory install {self.org}")
+            raise SiteError(f"this Mac has no site for {self.org}. To set one up, as an owner of the org: factory install {self.org}")
         try:
             cfg = self._load()
             self._sign_in(cfg)

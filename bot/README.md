@@ -11,10 +11,10 @@ The Discord bot of the loop: it posts the alerts and the daily digest, and hears
 ## Set it up once
 
 ```sh
-bin/factory-bot setup --guild <server ID> --owner <your user ID>
+<program>/bin/factory-bot setup --guild <server ID> --owner <your user ID>
 ```
 
-It prints these steps, asks for the token (hidden) and ends with the invite link:
+`<program>` is the folder of the installed plugin, as [the install guide](../docs/install.md#discord-bot) says. The command prints these steps, asks for the token (hidden) and ends with the invite link:
 
 1. Open discord.com/developers/applications
 2. New Application, name it, Create
@@ -23,7 +23,7 @@ It prints these steps, asks for the token (hidden) and ends with the invite link
 5. Paste the token at the hidden prompt
 6. Open the invite link it prints, pick the server, Authorize
 
-`bin/factory-bot invite` prints the link again. `setup --replace` makes the settings again, for example with a new token.
+`<program>/bin/factory-bot invite` prints the link again. `setup --replace` makes the settings again, for example with a new token.
 
 The settings are in `bot.json` (token, server, owner; mode 600) in the bot home: `FACTORY_BOT_HOME`, else `~/.agent-factory/bot/`. The loop as a service looks only in `~/.agent-factory/bot/`, which may be a link.
 

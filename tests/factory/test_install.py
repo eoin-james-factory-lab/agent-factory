@@ -191,7 +191,7 @@ def test_a_bare_org_gets_the_full_setup_and_a_rerun_changes_nothing():
             before = w.writes()
             code, out, err = w.install(*options)
             assert code == 0 and not err and "no changes" in out and "done:" not in out, out + err
-            assert f"bin/factory start {ORG}" in out
+            assert f"factory start {ORG}" in out
             assert w.install()[0] == 0  # the options are needed once only
             assert w.writes() == before
 
@@ -351,7 +351,7 @@ def test_a_mac_without_uv_is_a_step_for_a_repo_with_a_lock():
         assert code == 1 and not err and GET_UV in out and f"packages of {DEMO} with it" in out, out + err
         w.workflows_off()
         code, out, _ = w.install()
-        assert code == 1 and GET_UV in out and "\n2. " not in out and f"bin/factory start {ORG}" not in out, out
+        assert code == 1 and GET_UV in out and "\n2. " not in out and f"factory start {ORG}" not in out, out
         w.locked = False
         code, out, err = w.install()
         assert code == 0 and not err and "left to do by hand" not in out, out + err
@@ -363,7 +363,7 @@ def test_a_mac_without_claude_code_is_a_step_with_or_without_the_token():
         w.workflows_off()
         (w.bin / "claude").unlink()
         code, out, err = w.install()
-        assert code == 1 and not err and GET_CLAUDE in out and f"bin/factory start {ORG}" not in out, out + err
+        assert code == 1 and not err and GET_CLAUDE in out and f"factory start {ORG}" not in out, out + err
         assert "\n2. " not in out and "claude setup-token" not in out, out
         del w.keychain[session.CLAUDE_ITEM]
         out = w.install()[1]
@@ -407,13 +407,13 @@ def test_a_python3_or_git_under_the_home_folder_is_a_step():
         w.workflows_off()
         service.PATHS = (str(h.links), str(w.bin))
         code, out, err = w.install()
-        assert code == 1 and not err and f"bin/factory start {ORG}" not in out, out + err
+        assert code == 1 and not err and f"factory start {ORG}" not in out, out + err
         assert f"{h.links}/python3, which is {h.real['python3']}" in out and GET_PYTHON in out, out
         assert "\n2. " not in out, out  # the git of this Mac is elsewhere
         sandbox.git_binary = lambda: str(h.links / "git")
         service.PATHS = (str(w.bin),)
         code, out, err = w.install()
-        assert code == 1 and not err and f"bin/factory start {ORG}" not in out, out + err
+        assert code == 1 and not err and f"factory start {ORG}" not in out, out + err
         assert f"git is {h.real['git']}" in out and GET_GIT in out and "\n2. " not in out, out
 
 
@@ -451,13 +451,13 @@ def test_with_only_optional_steps_left_it_says_how_to_start_and_exits_0():
         del w.keychain["agent-factory-healthchecks-lab"]
         w.discord(token="t")
         code, out, _ = w.install(*APP)  # GitHub's own workflows are still on: required steps
-        assert code == 1 and f"bin/factory start {ORG}" not in out, out
+        assert code == 1 and f"factory start {ORG}" not in out, out
         assert out.index("turn it off") < out.index("optional,") < out.index("healthchecks.io"), out
         w.workflows_off()
         code, out, err = w.install()
         assert code == 0 and not err and "left to do by hand" not in out, out + err
         assert out.index("optional,") < out.index("1. Make a check at https://healthchecks.io") < out.index("factory-bot setup"), out
-        assert f"To start the work: bin/factory start {ORG}" in out
+        assert f"To start the work: factory start {ORG}" in out
 
 
 def test_what_the_identity_cannot_reach_is_a_step():

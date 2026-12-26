@@ -200,7 +200,7 @@ def run(org):
     os.umask(0o022)  # lint: ok nobody but the owner writes to what this makes
     previous = service.job()
     if not previous or previous[-1].lower() != org.lower():
-        raise site.SiteError(f"no service is set up for {org}, so there is nothing to update: bin/factory service install {org}")
+        raise site.SiteError(f"no service is set up for {org}, so there is nothing to update: factory service install {org}")
     org = previous[-1]  # as the service writes it
     try:
         held = lock.acquire(site.home(), LOCK)
@@ -253,7 +253,7 @@ def _must_run(org, previous):
     seen = service.loaded()
     if not seen or seen.args != previous or service.job() != previous:
         what = "runs another copy than its launchd file names" if seen else "is not loaded"
-        raise site.SiteError(f"the service {what}, so nothing was updated: bin/factory service install {org}")
+        raise site.SiteError(f"the service {what}, so nothing was updated: factory service install {org}")
 
 
 def _watcher_plist(plist, org, code):
@@ -404,7 +404,7 @@ def _own_fault(rec, facts):
     if why and known is None:
         why += (
             ". The previous copy left no result that says whether it failed there too. If it did, install the new copy without this "
-            f"comparison: bin/factory service install {rec['org']}"
+            f"comparison: factory service install {rec['org']}"
         )
     return why
 

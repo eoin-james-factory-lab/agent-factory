@@ -54,7 +54,34 @@ Ideas wait in their own view of the board to become tickets. The program moves t
 
 ## Install
 
-First, try it without installing. On a Mac with Python 3.12 or newer and Xcode's command line tools, this needs no login:
+Agent Factory is a plugin of [Claude Code](https://code.claude.com/docs/en/overview), and needs a Mac with Python 3.11.4 or newer as `python3` (the one macOS ships is older).
+
+1. In a terminal, add this repository as a marketplace, which is a list that Claude Code installs plugins from, and install the plugin:
+
+   ```sh
+   claude plugin marketplace add agent-factory-dev/agent-factory
+   claude plugin install agent-factory@agent-factory-dev
+   ```
+
+2. Claude Code keeps each version of a plugin in a folder of its own, which the terminal does not search for commands. This line, run once, adds a `factory` command to `~/.zshrc`, the settings of the Mac's standard shell; it always starts the newest installed version, also after an update:
+
+   ```sh
+   echo 'factory() { "$(command ls ~/.claude/plugins/cache/agent-factory-dev/agent-factory/*/bin/factory | sort -V | tail -1)" "$@"; }' >> ~/.zshrc
+   ```
+
+   For bash, end the line with `~/.bash_profile`. When `CLAUDE_CONFIG_DIR` is set, put that folder in place of `~/.claude`.
+
+3. Open a new terminal window. This prints the version:
+
+   ```sh
+   factory --version
+   ```
+
+Then [set it up on a GitHub organization and file a first ticket](docs/try-it.md). That needs a Mac that stays on, and uses a Claude login's allowance. Later: [updating](docs/install.md#update) and [removing it](docs/uninstall.md).
+
+### A test that needs no login
+
+This runs the factory's own test and installs nothing. It needs a Mac with Python 3.12 or newer and Xcode's command line tools:
 
 ```sh
 git clone https://github.com/agent-factory-dev/agent-factory.git
@@ -63,8 +90,6 @@ tests/run-all.sh --noclaude research
 ```
 
 This test takes a research ticket (a question to answer in a report) through the factory's steps to Done, with stand-ins for GitHub and Claude. It prints a `PASS` line and a total; `FAIL  0` means that nothing failed.
-
-For real work, [set it up on a GitHub organization and file a first ticket](docs/try-it.md). That needs a Mac that stays on, and uses a Claude login's allowance.
 
 ## Proof
 
